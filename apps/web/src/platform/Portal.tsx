@@ -30,7 +30,7 @@ function chime() {
 }
 
 export default function Portal({portal}:{portal:PortalName}) {
-  const {language,setLanguage,theme,setTheme}=usePreferences();const t=labels[language];
+  const {language,setLanguage,theme,setTheme,init}=usePreferences();const t=labels[language];
   const [session,setSession]=useState<SessionResponse|null>(null),[context,setContext]=useState<Context|null>(null);
   const [profile,setProfile]=useState<PlatformProfile|null>(null),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [busy,setBusy]=useState(false),[username,setUsername]=useState(portal==='patient'?'siddharth':portal);
@@ -74,8 +74,8 @@ export default function Portal({portal}:{portal:PortalName}) {
     if(synced)setMessage(synced+' offline access receipt(s) synchronised.');
   }
 
-  useEffect(()=>{const saved=localStorage.getItem('pran-language');if(saved==='ne')setLanguage('ne');
-    if(document.documentElement.dataset.theme==='dark')setTheme('dark',false);
+  useEffect(()=>{
+    init();
     void api<SessionResponse>('session').then(s=>{setSession(s);return refresh();}).catch(()=>{});
     if('serviceWorker' in navigator)void navigator.serviceWorker.register('/sw.js').catch(()=>{});
   },[]);
@@ -119,13 +119,13 @@ export default function Portal({portal}:{portal:PortalName}) {
 
   const warnings=(c:Card)=>c.entries.filter(e=>e.kind==='allergy').map(e=><p key={e.id} className="allergy-banner" role="alert"><TriangleAlert aria-hidden/> Recorded allergy: {e.text}. Review the attributed source; this is not a treatment instruction.</p>);
 
-  return <div className="platform">
+  return <div className={'platform' + (theme === 'dark' ? ' dark' : '')}>
     <header className="portal-header"><Link href="/patient" className="logo"><img src="/brand/pranrekha-logo.png" alt="Pran Rekha" width={960} height={198}/></Link><span className="pill">{t.synthetic}</span>
       <div className="header-right"><button aria-pressed={theme==='dark'} aria-label={theme==='dark'?t.toLight:t.toDark} onClick={()=>setTheme(theme==='dark'?'light':'dark')}>{theme==='dark'?<Sun size={16}/>:<Moon size={16}/>}{theme==='dark'?t.light:t.dark}</button><button onClick={()=>setLanguage(language==='en'?'ne':'en')}>{language==='en'?'नेपाली':'English'}</button>{session&&<button onClick={()=>void run(signOut)}><LogOut size={16}/>{t.signOut}</button>}</div>
     </header>
     <nav className="portal-nav">{routes.map(([name,Icon])=><Link aria-current={portal===name?'page':undefined} key={name} href={'/'+name}><Icon size={18}/>{t[name]}</Link>)}</nav>
     <main className="portal-main">
-      <div className="portal-title"><div><span className="eyebrow">PRAN REKHA / {portal.toUpperCase()}</span><h1>{t[portal]}</h1></div><span className="pill">● {session?'Session active':'Session required'}</span></div>
+      <div className="portal-title"><div><span className="eyebrow">PRAN REKHA / {portal.toUpperCase()}</span><h1>{t[portal]}</h1></div><span className="pill">● {session ? t.sessionActive : t.sessionRequired}</span></div>
       {error&&<p role="alert" className="notice error">{error}</p>}{message&&<p role="status" className="notice">{message}</p>}
 
       {!session?<section className="surface login-panel"><h2>{t.signIn}</h2><form onSubmit={e=>{e.preventDefault();void run(login);}}>
@@ -135,14 +135,14 @@ export default function Portal({portal}:{portal:PortalName}) {
       :!isAllowed?<section className="surface"><h2>This account has no access to this portal.</h2><p>Sign out and authenticate with the provisioned account for this role.</p></section>:<>
 
       {portal==='patient'&&profile&&<div className="portal-grid">
-        <section className="surface pass"><div><span className="eyebrow">Your emergency pass</span><h2>{profile.name}</h2><p className="pass-id">{profile.id}</p>
-          <strong className="pass-blood">{profile.entries.find(e=>e.kind==='blood_group')?.text}</strong><p>Historical recorded blood group · verification required</p>
+        <section className="surface pass"><div><span className="eyebrow">{t.emergencyPass}</span><h2>{profile.name}</h2><p className="pass-id">{profile.id}</p>
+          <strong className="pass-blood">{profile.entries.find(e=>e.kind==='blood_group')?.text}</strong><p>{t.bloodNotice}</p>
           {profile.entries.find(e=>e.kind==='donor')&&<p>{profile.entries.find(e=>e.kind==='donor')!.text}</p>}
           {profile.demo&&<p role="note"><strong>FICTIONAL DEMO: date of birth and medical details are generated samples, not verified medical history.</strong></p>}
-          <p>Date of birth: {profile.dob}</p></div>{qr&&<img src={qr} width={180} height={180} alt="Opaque emergency locator QR"/>}</section>
+          <p>{t.dob}: {profile.dob}</p></div>{qr&&<img src={qr} width={180} height={180} alt="Opaque emergency locator QR"/>}</section>
         <section className={'surface freshness '+profile.freshness.toLowerCase()}><span className="eyebrow">{t.review}</span>
           <div className="radar"><span className="dot" aria-hidden/><h2>{profile.freshness}</h2></div>
-          <p>{daysLeft>0?daysLeft+' days until review':'Review overdue'} · {new Date(profile.reviewDue).toLocaleDateString(language==='ne'?'ne-NP':'en-GB')}</p>
+          <p>{daysLeft>0?daysLeft+' '+t.daysUntilReview:t.reviewOverdue} · {new Date(profile.reviewDue).toLocaleDateString(language==='ne'?'ne-NP':'en-GB')}</p>
           <p>Review schedule; current health and medication use require separate assessment.</p>
           <p className="offer">$50 checkup · 15% Pran Rekha partner discount → $42.50 (simulated)</p>
           <button className="primary" onClick={()=>void run(async()=>{await api('platform/profiles/'+profile.id+'/book',{requestId:requestId(),date:new Date().toISOString().slice(0,10)});setMessage('Simulated appointment booked for $42.50. No payment was taken.');})}>{t.booking}</button></section>
@@ -152,7 +152,7 @@ export default function Portal({portal}:{portal:PortalName}) {
           <button onClick={()=>void run(async()=>{await api('platform/profiles/'+profile.id+'/revoke',{requestId:requestId(),expectedRevision:profile.revision});await refresh();})}>{t.revoke}</button>
           <p>{profile.release.revoked?'Revoked':'Active'} · revision {profile.release.revision}</p></section>
         <section className="surface"><h2>{t.report}</h2><textarea value={report} onChange={e=>setReport(e.target.value)} aria-label="Patient report"/><button disabled={!report.trim()} onClick={()=>void run(async()=>{await api('platform/profiles/'+profile.id+'/reports',{requestId:requestId(),expectedRevision:profile.revision,text:report,date:new Date().toISOString().slice(0,10)});setReport('');await refresh();})}>{t.report}</button><p>Attributed to you. This does not change a clinician-signed record.</p></section>
-        <section className="surface wide"><h2>{t.receipts}</h2><button onClick={()=>void run(refresh)}>{t.refresh}</button>{receipts.length?<ul className="receipts">{receipts.map(r=><li key={String(r.id)}>{String(r.at)} · {String(r.actorId)} · {String(r.purpose)}</li>)}</ul>:<p>No access receipts yet.</p>}</section>
+        <section className="surface wide"><h2>{t.receipts}</h2><button onClick={()=>void run(refresh)}>{t.refresh}</button>{receipts.length?<ul className="receipts">{receipts.map(r=><li key={String(r.id)}>{String(r.at)} · {String(r.actorId)} · {String(r.purpose)}</li>)}</ul>:<p>{t.noReceipts}</p>}</section>
       </div>}
 
       {portal==='lab'&&profile&&<div className="portal-grid">
@@ -181,7 +181,7 @@ export default function Portal({portal}:{portal:PortalName}) {
           <label className="check"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{t.confirm}</label>
           <button disabled={!confirmed||!link} className="primary" onClick={()=>void run(async()=>{const g=await api<{id:string}>('platform/grants',{requestId:requestId(),...link,purpose:category+': '+purpose,deviceId:'staff-browser',confirmed:true});setGrantId(g.id);setCard(await api('platform/cards',{grantId:g.id}));})}>Open approved emergency summary</button>
           <label>Arriving in {eta} minutes<input type="range" min={0} max={120} value={eta} onChange={e=>setEta(Number(e.target.value))}/></label><p>Destination: Pran Rekha Demonstration Hospital</p>
-          <button className="dispatch" disabled={!grantId} onClick={()=>void run(async()=>{const result=await api<{id:string}>('platform/dispatch',{requestId:requestId(),grantId,destination:'hospital-demo',etaMinutes:eta});const channel=new BroadcastChannel('pran-events');channel.postMessage({id:result.id});channel.close();setMessage('Dispatch committed. The destination hospital can now read its approved scope.');})}>Initiate pre-arrival ER stream</button>
+          <button className="dispatch" disabled={!grantId} onClick={()=>void run(async()=>{const result=await api<{id:string}>('platform/dispatch',{requestId:requestId(),grantId,destination:'hospital-demo',etaMinutes:eta});const channel=new BroadcastChannel('pran-events');channel.postMessage({id:result.id});channel.close();setMessage('Dispatch committed. The destination hospital can now read its approved scope.');})}>{t.dispatch}</button>
         </section>
         {card&&<section className="surface wide"><h2>{card.name}</h2>{warnings(card)}<p>{card.notice}</p><div className="entries">{renderEntries(card.entries)}</div></section>}
       </div>}
@@ -191,18 +191,18 @@ export default function Portal({portal}:{portal:PortalName}) {
       {portal==='hospital'&&<HandwrittenUpdate patients={context?.patients??[]} onChange={refresh}/>}
       {portal==='hospital'&&<FaceLookup patients={registered}/>}
       {portal==='hospital'&&<section className="surface board">
-        <div className="board-heading"><h2>Incoming patients</h2><div className="header-right">
-          <button aria-pressed={sound} onClick={()=>setSound(!sound)}>{sound?<Bell size={16}/>:<BellOff size={16}/>} {sound?'Sound on':'Sound off'}</button>
+        <div className="board-heading"><h2>{t.incomingPatients}</h2><div className="header-right">
+          <button aria-pressed={sound} onClick={()=>setSound(!sound)}>{sound?<Bell size={16}/>:<BellOff size={16}/>} {sound?t.soundOn:t.soundOff}</button>
           <button onClick={()=>void run(refresh)}>{t.refresh}</button></div></div>
-        {!alerts.length&&<p>No active authorized dispatches.</p>}
+        {!alerts.length&&<p>{t.noDispatches}</p>}
         <div className="kanban">{statusColumns.map(status=><div className="column" key={status}><h3>{status.replace('_',' ')} ({alerts.filter(a=>a.status===status).length})</h3>
           {alerts.filter(a=>a.status===status).map(a=><article className={'entry alert'+(fresh.includes(a.id)?' pulse':'')} key={a.id}>
             <h2>{a.card.name}</h2>
             <p className="eta">{a.unit} · ETA {a.etaMinutes} min · {new Date(a.timestamp).toLocaleTimeString()}</p>
             {a.card.entries.filter(e=>e.kind==='blood_group').map(e=><p key={e.id} className="blood">Recorded blood group {e.text} · verify per transfusion protocol</p>)}
             {warnings(a.card)}
-            <details><summary>Approved summary ({a.card.entries.length} entries)</summary><p>{a.card.notice}</p>{renderEntries(a.card.entries)}</details>
-            {a.status!=='RESOLVED'&&<button className="primary" onClick={()=>void run(async()=>{await api('platform/alerts/'+a.id+'/status',{requestId:requestId(),expectedRevision:a.revision,status:a.status==='EN_ROUTE'?'ARRIVED':'RESOLVED'});await refresh();})}>{a.status==='EN_ROUTE'?'Mark arrived':'Resolve'}</button>}
+            <details><summary>{t.recordSummary} ({a.card.entries.length} entries)</summary><p>{a.card.notice}</p>{renderEntries(a.card.entries)}</details>
+            {a.status!=='RESOLVED'&&<button className="primary" onClick={()=>void run(async()=>{await api('platform/alerts/'+a.id+'/status',{requestId:requestId(),expectedRevision:a.revision,status:a.status==='EN_ROUTE'?'ARRIVED':'RESOLVED'});await refresh();})}>{a.status==='EN_ROUTE'?t.markArrived:t.resolve}</button>}
           </article>)}</div>)}</div>
       </section>}
       </>}
@@ -217,6 +217,6 @@ export default function Portal({portal}:{portal:PortalName}) {
       {session&&isAllowed&&portal==='paramedic'&&<BreakGlass link={link} purpose={purpose}/>}
       <footer>Nepali copy pending native-speaker review · BS conversion unavailable pending verified reference pairs</footer>
     </main>
-    <Dialog.Root open={!!source} onOpenChange={open=>!open&&setSource(null)}><Dialog.Portal><Dialog.Overlay className="dialog-overlay"/><Dialog.Content className="dialog-content"><Dialog.Title>{t.source}</Dialog.Title><Dialog.Description>{source?.source} · {source?.date}</Dialog.Description><blockquote>{source?.excerpt}</blockquote><p>{source?.reviewed?'Clinician-authored demo evidence':'Attributed patient report'}</p><Dialog.Close>Close</Dialog.Close></Dialog.Content></Dialog.Portal></Dialog.Root>
+    <Dialog.Root open={!!source} onOpenChange={open=>!open&&setSource(null)}><Dialog.Portal><Dialog.Overlay className="dialog-overlay"/><Dialog.Content className="dialog-content"><Dialog.Title>{t.source}</Dialog.Title><Dialog.Description>{source?.source} · {source?.date}</Dialog.Description><blockquote>{source?.excerpt}</blockquote><p>{source?.reviewed?'Clinician-authored demo evidence':'Attributed patient report'}</p><Dialog.Close>{t.close}</Dialog.Close></Dialog.Content></Dialog.Portal></Dialog.Root>
   </div>;
 }

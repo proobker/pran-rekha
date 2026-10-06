@@ -58,13 +58,13 @@ export function createApp(options: AppOptions) {
   const secureCookies = options.secureCookies ?? process.env.NODE_ENV === 'production';
 
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '15mb' }));
   app.use((request, response, next) => {
     response.locals.requestId = request.header('x-request-id')?.slice(0, 128) || randomUUID();
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     next();
   });
+  app.use(express.json({ limit: '15mb' }));
   const attempts = new Map<string, { count: number; until: number }>();
   app.use((request, response, next) => {
     if (['POST','PUT','PATCH','DELETE'].includes(request.method)) {
@@ -233,12 +233,13 @@ export function createApp(options: AppOptions) {
   });
 
   app.use((_request, response: Response<unknown, Locals>) => {
-    response.status(404).json(errorBody('FORBIDDEN', 'The requested resource is unavailable.', response.locals.requestId));
+    response.status(404).json(errorBody('FORBIDDEN', 'The requested resource is unavailable.', response.locals.requestId || randomUUID()));
   });
 
   app.use((error: unknown, _request: Request, response: Response<unknown, Locals>, _next: NextFunction) => {
-    console.error('Request failed', { requestId: response.locals.requestId, error: error instanceof Error ? error.message : 'unknown' });
-    response.status(500).json(errorBody('CONFLICT', 'The request could not be completed.', response.locals.requestId));
+    const rid = response.locals.requestId || randomUUID();
+    console.error('Request failed', { requestId: rid, error: error instanceof Error ? error.message : 'unknown' });
+    response.status(500).json(errorBody('CONFLICT', 'The request could not be completed.', rid));
   });
 
   return app;
