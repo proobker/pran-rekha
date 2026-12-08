@@ -1,8 +1,8 @@
 # Pran Rekha — Pi deployment, demo logins & wiring
 
-Single reference for the Raspberry Pi 3 B+ deployment of Pran Rekha: the public
+Single reference for the live demo and its Raspberry Pi 3 B+ RFID reader: the public
 URL, the demo account credentials, the Arduino Uno + RC522 + LCD wiring, and the
-services that keep it running. **Synthetic demo data only — not a clinical system.**
+scanner service on the Pi. **Synthetic demo data only — not a clinical system.**
 
 > ⚠️ These are well-known demo passwords on a public URL. Fine for a demo; never
 > put real patient data behind them.
@@ -73,39 +73,38 @@ Arduino STATUS   RFID=OK   VERSION=92   LCD=0x27
 - Firmware re-probes and re-inits the LCD every ~10 s, so a reconnected or
   glitched LCD recovers on its own within ~10 s (no reset needed).
 
-## Architecture (all on the Pi; no laptop at runtime)
+## Architecture
+
+The web app and API run on Render (see the readme's Deployment section), with
+data in Turso. The Pi runs only the scanner bridge; no laptop is needed at runtime.
 
 ```
-RFID card → Uno → USB serial → Pi bridge (scanner.py) → Pi API :4100
-Browser → Render (HTTPS) → Pi web :5173 → /api → :4100
+RFID card → Uno → USB serial → Pi bridge (scanner.py) → HTTPS → Render API
+Browser → https://pranrekha.rabidahal.com.np (Render) → Next.js → /api → API
 ```
 
-## Services (systemd --user, lingering enabled → auto-start on boot)
+## Pi service (systemd --user, lingering enabled → auto-start on boot)
 
-| Service                     | Purpose                               |
-| --------------------------- | ------------------------------------- |
-| `patient-scanner.service`   | Arduino serial bridge (`scanner.py`)  |
-| `pran-rekha-api.service`    | API server, port 4100                 |
-| `pran-rekha-web.service`    | Next.js web app, port 5173            |
+| Service                     | Purpose                                                     |
+| --------------------------- | ----------------------------------------------------------- |
+| `patient-scanner.service`   | Arduino serial bridge (`scanner.py`), `API_ORIGIN` = Render URL |
+
+Install or reinstall it from Windows with `.\scripts\start-scanner.ps1` (defaults
+to the Render URL; see `docs/RFID_UNO.md`). Its credential lives in
+`~/patient-scanner/scanner.env` on the Pi (mode 600).
 
 Common commands (run on the Pi as `scanner`):
 
 ```bash
-systemctl --user status pran-rekha-api.service
 systemctl --user restart patient-scanner.service
 systemctl --user status patient-scanner.service -l | grep STATUS   # Arduino health
+journalctl --user -u patient-scanner.service -n 30 --no-pager
 ```
 
 ## Rebuilding after code changes
 
-Day-to-day reboots need nothing (compiled output persists on the SD card).
-Rebuild only when the web/server source changes:
-
-- **API:** `npm run build --workspace @pran-rekha/server` on the Pi (fast), then
-  `systemctl --user restart pran-rekha-api.service`.
-- **Web:** build on a laptop (`npm run build --workspace @pran-rekha/web`), copy
-  `apps/web/.next` (minus `.next/cache`) to the Pi, then
-  `systemctl --user restart pran-rekha-web.service`. The Pi 3's 1 GB RAM makes an
-  on-device `next build` unreliable.
+- **Web/API:** push to `main`; Render rebuilds the Docker image and redeploys.
+- **Pi bridge:** rerun `.\scripts\start-scanner.ps1`, which copies the current
+  `firmware/pi_bridge/scanner.py` and service file to the Pi and restarts it.
 - **Firmware:** stop the bridge, `arduino-cli compile` + `upload` from
   `~/patient-scanner`, restart the bridge.

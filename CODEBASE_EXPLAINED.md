@@ -33,7 +33,7 @@ Think of the codebase as a small town:
 | The town hall | `server` | Checks identity, permissions, rules, and writes data |
 | The rulebook | `packages/contracts` | Defines exactly what valid data looks like |
 | The careful judge | `packages/domain` | Decides what state a medicine is in from its event history |
-| The filing cabinet | SQLite in `.data` | Keeps accounts, records, sessions, receipts, and demo objects |
+| The filing cabinet | SQLite in `.data` locally, Turso (hosted libSQL) on Render | Keeps accounts, records, sessions, receipts, and demo objects |
 | The card reader | `firmware` | Reads RFID cards and talks to the server |
 | The inspectors | `tests` | Try normal and naughty actions to make sure rules hold |
 | The setup helpers | `scripts` | Start phone demos, simulate scans, and enroll demo cards |
@@ -249,7 +249,7 @@ This prevents a shaky phone connection from creating two bookings, two records, 
 
 ## Storage: two filing systems in one database
 
-The project uses Node 24's built-in SQLite module with foreign keys and write-ahead logging.
+The server talks to the database through `@libsql/client`. Locally that is a SQLite file in `.data` (foreign keys on, write-ahead logging); when `TURSO_DATABASE_URL` is set, as on Render, the same SQL runs against a hosted Turso database. All database calls are async, and `Database.transaction` keeps nested calls inside one transaction using `AsyncLocalStorage`.
 
 Login uses normal relational tables created by `server/src/storage/migrations/001_initial.sql`: `patients`, `actors`, `actor_patient_bindings`, and `sessions`. (That migration also creates `documents`, `claims`, `medications`, and `medication_events` from an earlier prototype; they are now always empty.)
 
@@ -404,13 +404,16 @@ The Uno removes duplicate rapid taps and clears patient text after eight seconds
 
 | File | Plain-English purpose |
 |---|---|
-| `package.json` | Defines the npm workspaces and commands for development, build, tests, seeding, reset, phone mode, and RFID simulation |
+| `package.json` | Defines the npm workspaces and commands for development, build, tests, seeding, reset, and RFID simulation |
 | `package-lock.json` | Freezes exact package versions |
 | `tsconfig.base.json` | Enables strict TypeScript safety rules for every workspace |
 | `vitest.config.ts` | Runs Node-based unit and integration tests |
 | `playwright.config.ts` | Runs browser tests against a disposable SQLite database |
 | `readme.md` | Quick-start guide |
 | `.env.example` | Reference environment variables (not loaded automatically) |
+| `Dockerfile`, `.dockerignore` | Single container that builds every workspace and runs API + web (`npm start`) |
+| `render.yaml` | Render service definition: Docker runtime, health check, demo-mode and Turso env vars |
+| `pitch.md` | Hackathon pitch |
 
 ### Shared packages
 
@@ -424,9 +427,9 @@ The Uno removes duplicate rapid taps and clears patient text after eight seconds
 
 | File | Purpose |
 |---|---|
-| `server/src/index.ts` | Opens/initializes the database, starts the API, and shuts down cleanly |
+| `server/src/index.ts` | Opens the local SQLite file or Turso database, seeds demo data when allowed, starts the API on `API_PORT`, and shuts down cleanly |
 | `server/src/app.ts` | Security headers, origin check, login rate limit, sessions, and mounting of the platform router |
-| `server/src/storage/database.ts` | Opens SQLite, finds the migration, and provides transactions |
+| `server/src/storage/database.ts` | Opens a libSQL client (local file or Turso), applies the migration, and provides async queries and transactions |
 | `server/src/storage/migrations/001_initial.sql` | Creates the core relational tables and indexes |
 | `server/src/storage/repository.ts` | Actor, session, and patient-binding queries |
 | `server/src/storage/seed.ts` | `hashPassword` (scrypt) and the login-only test fixtures |
@@ -446,12 +449,16 @@ The Uno removes duplicate rapid taps and clears patient text after eight seconds
 
 | File | Purpose |
 |---|---|
-| `apps/web/next.config.mjs` | Proxies `/api/*` to the Express API on port 4100 |
+| `apps/web/next.config.mjs` | Proxies `/api/*` to the Express API on `API_PORT` (default 4100) |
+| `apps/web/scripts/start.mjs` | Runs `next start` on `PORT` (Render) or 5173, bound to all interfaces |
 | `apps/web/src/app/layout.tsx` | Global metadata, fonts, CSS, and early dark-theme setup |
+| `apps/web/src/app/opengraph-image.tsx` | Generates the link-preview image shown when the site is shared |
 | `apps/web/src/app/manifest.ts` | PWA name, icons, colors, start page, and shortcuts |
 | `apps/web/src/app/page.tsx` | Redirects `/` to `/patient` |
 | `apps/web/src/app/*/page.tsx` | Very small route entry points for the four portals |
 | `apps/web/src/platform/Portal.tsx` | Main role-aware UI and most user journeys |
+| `apps/web/src/platform/Localized.tsx` | Nepali translations keyed by the English text, and the language-aware wrappers |
+| `apps/web/src/platform/LinkCard.tsx` | Hospital tool to link a freshly tapped RFID card to a patient |
 | `apps/web/src/platform/client.ts` | Fetch helper, preferences, translations, and request IDs |
 | `apps/web/src/platform/Workflows.tsx` | Document, medication, use-report, and break-glass forms |
 | `apps/web/src/platform/RegisterPatient.tsx` | Hospital registration, optional face data, and locator QR |
@@ -477,11 +484,16 @@ The Uno removes duplicate rapid taps and clears patient text after eight seconds
 | `scripts/simulate-rfid.mjs` | Sends one authenticated fake card scan (`npm run rfid:simulate`) |
 | `scripts/capture-rfid-cards.mjs` | Collects seven physical cards in first-seen order without assigning patients yet |
 | `scripts/enroll-demo-batch.ts` | Generates private passwords first, then atomically registers a named seven-card batch |
+| `scripts/start-scanner.ps1` | From Windows: provisions a reader credential and installs the Pi bridge; targets the Render API by default, or a local API plus SSH tunnel with `-Local` |
 | `apps/web/scripts/generate-icons.mjs` | Rebuilds PWA icons from source artwork |
 | `firmware/rc522` | ESP32 Wi-Fi reader implementation |
 | `firmware/uno_scanner` | Arduino reader and LCD implementation |
 | `firmware/pi_bridge` | Raspberry Pi serial-to-API bridge, service file, and tests |
 | `docs/RFID.md`, `docs/RFID_UNO.md`, `docs/DEVICE_MATRIX.md` | Hardware setup and supported-device notes |
+| `docs/PI_DEPLOYMENT.md` | Live URL, demo logins, wiring, and the Pi scanner service |
+| `docs/PRODUCT_SAFETY_PLAN.md` | Safety measures and pilot-readiness gaps |
+| `docs/NEPAL_LAB_REPORT_INGESTION_RESEARCH.md` | Research notes on Nepali lab report formats |
+| `presentation/` | Slide deck (`node presentation/serve.mjs`), demo videos, and voiceover script |
 | `docs/ASSET_LICENSES.md` | Licences and SHA-256 hashes of bundled models and OCR files |
 | `apps/web/assets` | Source artwork for the logo and icon |
 | `apps/web/public/brand`, `apps/web/public/icons` | Generated logo and app icons |
@@ -489,6 +501,17 @@ The Uno removes duplicate rapid taps and clears patient text after eight seconds
 | `apps/web/public/tesseract` | Bundled Tesseract runtime and English language data |
 
 ## What the tests protect
+
+| File | Covers |
+|---|---|
+| `tests/api.test.ts` | Sessions, cookies, login role forgery, origin checks |
+| `tests/platform.test.ts` | Portal API: releases, grants, RFID, registration, faces, break-glass, batch enrollment |
+| `tests/lifecycle.test.ts` | Medication lifecycle rules |
+| `tests/offline.test.ts` | Offline vault encryption, expiry, signatures, receipts |
+| `tests/face.test.ts` | Candidate-only face matching |
+| `tests/ocr-image.test.ts`, `tests/medical-lexicon.test.ts`, `tests/categorize.test.ts` | OCR preprocessing, drug/unit fixes, categorization |
+| `tests/browser/portals.spec.ts` | Playwright end-to-end portal journeys and theme |
+| `firmware/pi_bridge/test_scanner.py` | Pi bridge (run with `python -m unittest` on the Pi) |
 
 Vitest covers the rule and API layers. Playwright drives real browser portals. Python tests cover the Pi bridge.
 
@@ -548,7 +571,7 @@ This is a thoughtful hackathon prototype, not a production clinical system.
 
 - All data and credentials are demo data.
 - The facility signing key is stored in the same demo database, not a secure key service.
-- Consented face photos and descriptors are stored in the demo database; there is no retention limit or delete control.
+- Consented face photos and descriptors are stored in the demo database; they expire after 30 days and the patient can delete them, but that is a demo setting, not a reviewed retention policy.
 - The generic JSON object table has fewer database-level rules than dedicated tables would.
 - The login limiter is only in one process's memory.
 - Break-glass approval creates a grant, but the paramedic screen only shows the approval status; there is no button yet to open the card with it.
