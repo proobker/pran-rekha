@@ -4,14 +4,16 @@ Pran Rekha is a source-linked patient-record prototype for the Ullens Hackathon.
 
 The prototype is not a clinical system. It does not diagnose, recommend treatment, confirm current medication use, or contain real patient data.
 
-The server seeds published demo accounts and synthetic records outside production. In production (`NODE_ENV=production`), it skips all fixture seeding, leaves login fields blank, and refuses to start with a database containing the built-in demo accounts or Siddharth demo profile. Use a clean database for production.
+The server seeds published demo accounts and synthetic records outside production. In production (`NODE_ENV=production`), it skips all fixture seeding, leaves login fields blank, and refuses to start with a database containing the built-in demo accounts or Siddharth demo profile, unless `DEMO_MODE=true` is set (as the public synthetic demo on Render does). Use a clean database for any real production.
 
 For a full plain-language tour of the code, see [CODEBASE_EXPLAINED.md](CODEBASE_EXPLAINED.md).
 
 ## Requirements
 
-- Node.js 24 or newer (uses the built-in `node:sqlite`)
+- Node.js 24 or newer
 - npm 11 or newer
+
+Storage goes through `@libsql/client`: a local SQLite file by default, or a Turso database when `TURSO_DATABASE_URL` is set.
 
 ## Run the demo
 
@@ -36,7 +38,13 @@ Useful database commands:
 - `rtk npm run demo:seed` wipes the demo database back to its fixtures. Restart the API afterwards; it re-creates the portal accounts and Siddharth's record on start.
 - `rtk npm run demo:reset` deletes only `.data/pran-rekha-demo.sqlite` and its SQLite sidecars, and refuses to run unless `demo:seed` has written the synthetic-workspace marker.
 
-Environment variables (`DATABASE_PATH`, `PORT`, `PUBLIC_ORIGIN`) are listed in `.env.example`; nothing loads that file automatically.
+Environment variables (`DATABASE_PATH`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `API_PORT`, `PORT`, `PUBLIC_ORIGIN`, `DEMO_MODE`, `NEXT_PUBLIC_DEMO_MODE`) are explained in `.env.example`; nothing loads that file automatically.
+
+## Deployment (Render)
+
+The public demo runs at https://pranrekha.rabidahal.com.np on Render, defined by `render.yaml`. Render builds the root `Dockerfile` (Node 24, `npm ci`, `npm run build`) and runs `npm start`, which starts the API on `127.0.0.1:4100` and Next.js on Render's `PORT`; Next.js proxies `/api/*` to the API. Data lives in Turso: set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` as secrets in the Render dashboard. Without them the container falls back to an ephemeral SQLite file that resets on every deploy. The health check is `GET /api/health`.
+
+The Raspberry Pi RFID reader posts scans straight to the Render URL over HTTPS; see `docs/PI_DEPLOYMENT.md`.
 
 ## Install on a phone (PWA)
 
@@ -62,13 +70,29 @@ rtk npm run test:e2e
 ## Workspace map
 
 - `apps/web`: Next.js patient, paramedic, hospital and lab portals (PWA)
-- `server`: Express API, session boundary, SQLite storage, and seed/reset scripts
+- `server`: Express API, session boundary, libSQL/SQLite storage, and seed/reset scripts
 - `packages/contracts`: shared Zod schemas and wire types
 - `packages/domain`: pure medication lifecycle rules
-- `scripts`: RFID simulator and demo card enrollment
-- `firmware`: ESP32 and Arduino Uno + Raspberry Pi RFID readers (see `docs/RFID.md`, `docs/RFID_UNO.md`)
+- `scripts`: RFID simulator, demo card capture/enrollment, and Pi scanner provisioning (`start-scanner.ps1`)
+- `firmware`: ESP32 and Arduino Uno + Raspberry Pi RFID readers
 - `tests`: unit, API and browser checks
+- `presentation`: hackathon slide deck (`node presentation/serve.mjs`) and demo videos
+- `Dockerfile`, `render.yaml`: Render deployment
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [CODEBASE_EXPLAINED.md](CODEBASE_EXPLAINED.md) | Plain-language tour of every part of the code |
+| [pitch.md](pitch.md) | Hackathon pitch |
+| [docs/PI_DEPLOYMENT.md](docs/PI_DEPLOYMENT.md) | Live URL, demo logins, Uno wiring, Pi scanner service |
+| [docs/RFID_UNO.md](docs/RFID_UNO.md) | Arduino Uno + Pi bridge setup, provisioning, demo card enrollment |
+| [docs/RFID.md](docs/RFID.md) | ESP32 Wi-Fi reader |
+| [docs/DEVICE_MATRIX.md](docs/DEVICE_MATRIX.md) | Dated hardware verification record |
+| [docs/PRODUCT_SAFETY_PLAN.md](docs/PRODUCT_SAFETY_PLAN.md) | Safety measures in the demo and what a pilot would still need |
+| [docs/NEPAL_LAB_REPORT_INGESTION_RESEARCH.md](docs/NEPAL_LAB_REPORT_INGESTION_RESEARCH.md) | Research on ingesting Nepali lab reports |
+| [docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md) | Licences and hashes of bundled models and OCR files |
 
 ## Boundaries
 
-Synthetic demo data only; no clinical review or public deployment. Face lookup is candidate-only and never unlocks a record. Face photos and descriptors saved at hospital registration are stored in the demo SQLite database and served only to hospital staff. The Nepali interface text is a draft pending native-speaker review; no native-script product name has been asserted.
+Synthetic demo data only; no clinical review. The public deployment is a demo with published passwords; never put real patient data in it. Face lookup is candidate-only and never unlocks a record. Face photos and descriptors saved at hospital registration are stored in the demo database, served only to hospital staff, deleted after 30 days, and deletable by the patient. The Nepali interface text is a draft pending native-speaker review; no native-script product name has been asserted.

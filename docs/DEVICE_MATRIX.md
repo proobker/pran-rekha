@@ -32,3 +32,6 @@ The Pi bridge is installed as the `patient-scanner.service` user service, using
 a unique `reader-pi-uno` credential paired with the local demo paramedic. Its
 configuration is private on the Pi; credentials are not stored in this document.
 The local app and laptop-to-Pi SSH tunnel must remain running.
+
+Since then the app moved to Render and the bridge posts to it over HTTPS, so the
+laptop and tunnel are no longer needed; see `docs/PI_DEPLOYMENT.md`.

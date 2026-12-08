@@ -76,7 +76,7 @@ Copy `firmware/pi_bridge/scanner.py` and `patient-scanner.service` into
 `~/patient-scanner/`. Create `~/patient-scanner/scanner.env`, mode 600:
 
 ```dotenv
-API_ORIGIN=http://127.0.0.1:14100
+API_ORIGIN=https://pranrekha.rabidahal.com.np
 RFID_DEVICE_ID=reader-pi-uno
 RFID_DEVICE_TOKEN=YOUR_UNIQUE_PROVISIONED_READER_TOKEN
 RFID_SERIAL_PORT=/dev/ttyACM0
@@ -89,6 +89,12 @@ are attached. Provision the token via the existing admin-only
 reader of that paramedic. Store the returned token privately. Do not use the
 published synthetic reader token on hardware.
 
+With the Render deployment, `API_ORIGIN` is the public HTTPS URL above and no
+laptop or tunnel is needed; certificate verification stays enabled.
+
+### Local alternative: laptop API through an SSH tunnel
+
+To point the reader at a laptop instead, set `API_ORIGIN=http://127.0.0.1:14100`.
 On the Windows laptop, from the project directory:
 
 ```powershell
@@ -103,8 +109,7 @@ rtk proxy ssh -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAli
 
 The Pi's loopback port 14100 forwards through encrypted SSH to the laptop's
 loopback API port 4100. No public API port or unencrypted LAN HTTP is needed.
-An HTTPS deployment can instead be used as `API_ORIGIN`; certificate verification
-remains enabled. Keep the laptop awake. If the tunnel or app stops, scans wait in
+Keep the laptop awake. If the tunnel or app stops, scans wait in
 memory and the LCD reports that the app is offline.
 
 On the Pi:
@@ -119,11 +124,11 @@ journalctl --user -u patient-scanner.service -n 30 --no-pager
 
 To run the user service at boot without an SSH login, enable lingering once:
 `sudo loginctl enable-linger scanner`. This does not change the login password.
-The SSH tunnel still needs to be started from the laptop after a restart.
+In local mode, the SSH tunnel still needs to be started from the laptop after a restart.
 
 ## One-command recovery from Windows
 
-After reinstalling Raspberry Pi OS, run `.\scripts\start-scanner.ps1` from the project root. It starts the local demo app, provisions a fresh reader credential, installs the bridge and user service on the Pi, and opens the reverse API tunnel. Enter the local demo admin credentials and Pi SSH password when prompted. Leave the script window open while scanning and serving the website. The Pi must be reachable as `patient-scanner`, and the Arduino must be connected over USB.
+After reinstalling Raspberry Pi OS, run `.\scripts\start-scanner.ps1` from the project root. By default it waits for the Render API (`-ApiOrigin` overrides the URL), provisions a fresh reader credential, and installs the bridge and user service on the Pi pointing straight at that HTTPS URL; the script can then be closed. With `-Local` it instead starts the local demo app, installs the bridge against `http://127.0.0.1:14100`, and keeps the reverse API tunnel open; leave that window open while scanning. Enter the demo admin credentials and Pi SSH password when prompted. The Pi must be reachable as `patient-scanner`, and the Arduino must be connected over USB.
 
 ## Using real cards
 
@@ -144,7 +149,9 @@ A demo batch is enrolled in three steps:
 
 1. **Capture.** With the API and bridge running, run
    `rtk node scripts/capture-rfid-cards.mjs BATCH_ID [DEVICE_ID] [SINCE_ISO]`
-   (device defaults to `reader-pi-uno`) and tap the seven cards. It records each
+   (device defaults to `reader-pi-uno`) and tap the seven cards. It reads the
+   local SQLite file (`DATABASE_PATH`) directly, so run it on the machine whose
+   API received the scans; it does not work against Turso. It records each
    new UID once, in first-seen order, as `PENDING_NAME`, without linking any
    patient. Stop it with Ctrl+C; captured cards persist.
 2. **Name.** No script does this step. Edit the `rfid-enrollment-batch` row for
@@ -156,7 +163,8 @@ A demo batch is enrolled in three steps:
    `hospital` account. It refuses conflicting card links and reuses completed
    registrations on reruns. Passwords are written to ignored
    `.data/BATCH_ID-credentials.json` before the transaction commits; never commit
-   or publish that file.
+   or publish that file. It uses Turso when `TURSO_DATABASE_URL` is set, otherwise
+   the local `DATABASE_PATH` file.
 
 1. Tap a compatible 13.56 MHz ISO 14443-A card. The bridge log prints its UID,
    and the app receives it. A phone or 125 kHz tag may not work with the RC522.
