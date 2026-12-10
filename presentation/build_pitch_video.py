@@ -1,4 +1,4 @@
-"""Builds the 56 s pitch video (media/pitch-demo.mp4) from the existing demo footage.
+"""Builds the 53 s pitch video (media/pitch-demo.mp4) from the existing demo footage.
 Run from the repo root: python presentation/build_pitch_video.py .   (needs ffmpeg on PATH)"""
 import subprocess, sys, pathlib, tempfile
 
@@ -65,7 +65,7 @@ def card(i, d, big, small, pill, logo=True):
     run(["-f", "lavfi", "-i", f"color=c=black:s=16x16:d={d}", "-loop", "1", "-t", str(d), "-i", str(LOGO),
          "-filter_complex", fc, "-t", str(d), *ENC, str(TMP / f"{i:02d}.mp4")])
 
-# (segment, duration, Nepali voiceover line): totals 56 s
+# (segment, duration, Nepali voiceover line): totals 53 s
 S = [
     (lambda i: card(i, 5, "One unified health record", "Patient-approved. Source-linked. Ready in one tap.",
                     "Because emergencies do not come with an alert"), 5,
@@ -73,15 +73,13 @@ S = [
     # Hardware
     (lambda i: clip(i, "rfid-enrollment.mp4", 15.5, 4, "What we sell · Hardware", "Pran Rekha RFID reader", "RC522 reader + Raspberry Pi + LCD, paired to the paramedic app"), 4,
      "Yo hamro hardware: RFID scanner, Raspberry Pi ra LCD."),
-    (lambda i: clip(i, "rfid-enrollment.mp4", 30.5, 4, "Hardware", "One card tap finds the record", "The card UID is sent to the server; it locates, never proves identity"), 4,
+    (lambda i: clip(i, "rfid-enrollment.mp4", 29.5, 4, "Hardware", "One card tap finds the record", "The card UID is sent to the server; it locates, never proves identity"), 4,
      "Card tap garne bittikai server le record bhetaauchha."),
-    (lambda i: clip(i, "rfid-enrollment.mp4", 33.5, 5, "Hardware", "LCD shows only patient-approved info", "Name and allergies, cleared after a few seconds"), 5,
+    (lambda i: clip(i, "rfid-enrollment.mp4", 34, 5, "Hardware", "LCD shows only patient-approved info", "Name and allergies, cleared after a few seconds", speed=1.4), 5,
      "LCD ma patient le approve gareko naam ra allergy matra dekhinchha."),
     (lambda i: clip(i, "rfid-enrollment.mp4", 51, 4, "Hardware", "Approved summary on the paramedic's phone", "Allergies first, every item traceable to its source"), 4,
      "Paramedic ko phone ma approved summary turuntai aauchha."),
     # Platform workflows
-    (lambda i: card(i, 3, "The unified health record", "Hospital · Lab · Patient · Paramedic", "One record, everyone in sync", logo=False), 3,
-     "Aba hamro unified health record."),
     (lambda i: clip(i, "full-demo.mp4", 6.5, 4.5, "Workflow 1 · Hospital", "Hospital registers the patient", "Account, QR locator, RFID card and consented face photo"), 4.5,
      "Hospital le patient lai register garchha, card ra QR sanga."),
     (lambda i: clip(i, "full-demo.mp4", 26, 5, "Workflow 2 · Lab", "Lab scans a report with on-device OCR", "Every line checked against the original, then signed", speed=1.3), 5,
@@ -98,7 +96,7 @@ S = [
      "Kasle record kholyo, patient le sabai herna sakchha. Pran Rekha."),
 ]
 TOTAL = sum(d for _, d, _ in S)
-assert abs(TOTAL - 56) < 0.01, TOTAL
+assert abs(TOTAL - 53) < 0.01, TOTAL
 # speakability: <= 2.6 words/s over the scene minus its fades, a calm pitch pace
 for _, d, vo in S:
     assert len(vo.split()) / (d - 0.5) <= 2.6, f"too fast to speak in {d}s: {vo}"
@@ -109,7 +107,7 @@ for _, d, vo in S:
     rows.append(f"| {int(t // 60)}:{t % 60:04.1f} – {int((t + d) // 60)}:{(t + d) % 60:04.1f} | {vo} |")
     t += d
 (ROOT / "presentation/pitch-demo-script.md").write_text(
-    "# Pran Rekha — pitch video voiceover (Nepali, 56 s)\n\n"
+    f"# Pran Rekha — pitch video voiceover (Nepali, {TOTAL:g} s)\n\n"
     "For `media/pitch-demo.mp4`. Start speaking each line when its scene starts; every line fits with room to breathe.\n\n"
     "| Time | Bolne line |\n|---|---|\n" + "\n".join(rows) + "\n", encoding="utf-8")
 
