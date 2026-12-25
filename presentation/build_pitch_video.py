@@ -1,4 +1,4 @@
-"""Builds the 56 s pitch video (media/pitch-demo.mp4) from the existing demo footage.
+"""Builds the 49 s pitch video (media/pitch-demo.mp4) from the existing demo footage.
 Run from the repo root: python presentation/build_pitch_video.py .   (needs ffmpeg on PATH)"""
 import subprocess, sys, pathlib, tempfile
 
@@ -16,7 +16,9 @@ FONTS = ROOT / "presentation/fonts"
 BOLD, MED, REG = (ff(FONTS / f"Poppins-{w}.ttf") for w in ("Bold", "Medium", "Regular"))
 # theme from the Pran Rekha landing page
 LAV, PURPLE, PINK, GRAY, INK = "0x968fe3", "0x6c63ba", "0xf5b8d4", "0x555555", "0x2b2b2b"
-ENC = ["-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", "30", "-an"]
+ENC = ["-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", "30", "-an",
+       # tag every segment bt709: the concat copies segment 0's header, and untagged plays grey in some players
+       "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
 
 def tf(name, text):
     p = TMP / f"{name}.txt"
@@ -26,8 +28,9 @@ def tf(name, text):
 def run(args):
     subprocess.run(["ffmpeg", "-v", "error", "-y", *args], check=True)
 
-def fades(d):
-    return f"fade=in:st=0:d=0.35,fade=out:st={d-0.35:.2f}:d=0.35"
+def fades(d, fade_in=True):  # no fade-in on the opening card: a fade from black reads as a grey start
+    out = f"fade=out:st={d-0.35:.2f}:d=0.35"
+    return f"fade=in:st=0:d=0.35,{out}" if fade_in else out
 
 def band(i, tag, title, sub, h=200):
     # white lower third; also hides the old demo's burned-in captions
@@ -61,11 +64,11 @@ def card(i, d, big, small, pill, logo=True):
           f"drawtext=fontfile='{REG}':textfile='{tf(f'{i}s', small)}':fontcolor={GRAY}:fontsize=36:x=(w-text_w)/2:y={ty + 110},"
           f"drawtext=fontfile='{MED}':textfile='{tf(f'{i}p', pill.upper())}':fontcolor={INK}:fontsize=32:"
           f"box=1:boxcolor={PINK}:boxborderw=22|44:x=(w-text_w)/2:y={top + ch - 18},"
-          f"{fades(d)}")
+          f"{fades(d, i > 0)},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p")
     run(["-f", "lavfi", "-i", f"color=c=black:s=16x16:d={d}", "-loop", "1", "-t", str(d), "-i", str(LOGO),
          "-filter_complex", fc, "-t", str(d), *ENC, str(TMP / f"{i:02d}.mp4")])
 
-# (segment, duration, Nepali voiceover line): totals 56 s
+# (segment, duration, Nepali voiceover line): totals 49 s
 S = [
     (lambda i: card(i, 5, "One unified health record", "Patient-approved. Source-linked. Ready in one tap.",
                     "Because emergencies do not come with an alert"), 5,
@@ -73,15 +76,11 @@ S = [
     # Hardware
     (lambda i: clip(i, "rfid-enrollment.mp4", 15.5, 4, "What we sell · Hardware", "Pran Rekha RFID reader", "RC522 reader + Raspberry Pi + LCD, paired to the paramedic app"), 4,
      "Yo hamro hardware: RFID scanner, Raspberry Pi ra LCD."),
-    (lambda i: clip(i, "rfid-enrollment.mp4", 30.5, 4, "Hardware", "One card tap finds the record", "The card UID is sent to the server; it locates, never proves identity"), 4,
+    (lambda i: clip(i, "rfid-enrollment.mp4", 29.5, 4, "Hardware", "One card tap finds the record", "The card UID is sent to the server; it locates, never proves identity"), 4,
      "Card tap garne bittikai server le record bhetaauchha."),
-    (lambda i: clip(i, "rfid-enrollment.mp4", 33.5, 5, "Hardware", "LCD shows only patient-approved info", "Name and allergies, cleared after a few seconds"), 5,
+    (lambda i: clip(i, "rfid-enrollment.mp4", 34, 5, "Hardware", "LCD shows only patient-approved info", "Name and allergies, cleared after a few seconds", speed=1.4), 5,
      "LCD ma patient le approve gareko naam ra allergy matra dekhinchha."),
-    (lambda i: clip(i, "rfid-enrollment.mp4", 51, 4, "Hardware", "Approved summary on the paramedic's phone", "Allergies first, every item traceable to its source"), 4,
-     "Paramedic ko phone ma approved summary turuntai aauchha."),
     # Platform workflows
-    (lambda i: card(i, 3, "The unified health record", "Hospital · Lab · Patient · Paramedic", "One record, everyone in sync", logo=False), 3,
-     "Aba hamro unified health record."),
     (lambda i: clip(i, "full-demo.mp4", 6.5, 4.5, "Workflow 1 · Hospital", "Hospital registers the patient", "Account, QR locator, RFID card and consented face photo"), 4.5,
      "Hospital le patient lai register garchha, card ra QR sanga."),
     (lambda i: clip(i, "full-demo.mp4", 26, 5, "Workflow 2 · Lab", "Lab scans a report with on-device OCR", "Every line checked against the original, then signed", speed=1.3), 5,
@@ -98,7 +97,7 @@ S = [
      "Kasle record kholyo, patient le sabai herna sakchha. Pran Rekha."),
 ]
 TOTAL = sum(d for _, d, _ in S)
-assert abs(TOTAL - 56) < 0.01, TOTAL
+assert abs(TOTAL - 49) < 0.01, TOTAL
 # speakability: <= 2.6 words/s over the scene minus its fades, a calm pitch pace
 for _, d, vo in S:
     assert len(vo.split()) / (d - 0.5) <= 2.6, f"too fast to speak in {d}s: {vo}"
@@ -109,7 +108,7 @@ for _, d, vo in S:
     rows.append(f"| {int(t // 60)}:{t % 60:04.1f} – {int((t + d) // 60)}:{(t + d) % 60:04.1f} | {vo} |")
     t += d
 (ROOT / "presentation/pitch-demo-script.md").write_text(
-    "# Pran Rekha — pitch video voiceover (Nepali, 56 s)\n\n"
+    f"# Pran Rekha — pitch video voiceover (Nepali, {TOTAL:g} s)\n\n"
     "For `media/pitch-demo.mp4`. Start speaking each line when its scene starts; every line fits with room to breathe.\n\n"
     "| Time | Bolne line |\n|---|---|\n" + "\n".join(rows) + "\n", encoding="utf-8")
 
@@ -123,6 +122,6 @@ lst.write_text("".join(f"file '{(TMP / f'{i:02d}.mp4').as_posix()}'\n" for i in 
 pad = (f"aevalsrc='0.05*sin(2*PI*220*t)+0.04*sin(2*PI*261.63*t)+0.035*sin(2*PI*329.63*t)+0.02*sin(2*PI*110*t)"
        f"*(1+0.3*sin(2*PI*0.25*t))':s=48000:d={TOTAL}")
 run(["-f", "concat", "-safe", "0", "-i", str(lst), "-f", "lavfi", "-i", pad,
-     "-af", f"afade=in:st=0:d=2,afade=out:st={TOTAL - 3}:d=3,lowpass=f=1200", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+     "-af", f"afade=in:st=0:d=2,afade=out:st={TOTAL - 3}:d=3,lowpass=f=1200", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", *ENC[-8:],
      "-shortest", "-movflags", "+faststart", str(OUT)])
 print("wrote", OUT)
