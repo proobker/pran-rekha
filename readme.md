@@ -44,6 +44,8 @@ Environment variables (`DATABASE_PATH`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`
 
 The public demo runs at https://pranrekha.rabidahal.com.np on Render, defined by `render.yaml`. Render builds the root `Dockerfile` (Node 24, `npm ci`, `npm run build`) and runs `npm start`, which starts the API on `127.0.0.1:4100` and Next.js on Render's `PORT`; Next.js proxies `/api/*` to the API. Data lives in Turso: set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` as secrets in the Render dashboard. Without them the container falls back to an ephemeral SQLite file that resets on every deploy. The health check is `GET /api/health`.
 
+Render's free plan sleeps the service after about 15 minutes without traffic, and the next visit takes 30–60 seconds to load. A cron-job.org job requests `https://pran-rekha.onrender.com/api/health` every 10 minutes from 6am to 4pm Nepal time, Monday to Friday (`*/10 6-15 * * 1-5`, time zone `Asia/Kathmandu`). It does not run 24/7 because each Render workspace gets 750 free instance-hours a month and one always-on service uses up to 744. `.github/workflows/keep-alive.yml` did this before and is now disabled on GitHub: its 10-minute schedule really ran hours apart. Leave it off, or it also wakes the app outside those hours.
+
 The Raspberry Pi RFID reader posts scans straight to the Render URL over HTTPS; see `docs/PI_DEPLOYMENT.md`.
 
 ## Install on a phone (PWA)
